@@ -327,8 +327,8 @@ function readNumbers(ids,outputId){
       return null;
     }
     const value=Number(raw);
-    if(!Number.isSafeInteger(value)||Math.abs(value)>1000000000){
-      out(outputId,'<div class="error">Use whole numbers between −1,000,000,000 and 1,000,000,000.</div>');
+    if(!Number.isSafeInteger(value)||Math.abs(value)>10000000){
+      out(outputId,'<div class="error">Use whole numbers between −10,000,000 and 10,000,000.</div>');
       return null;
     }
     values.push(value);
@@ -431,7 +431,7 @@ function doFermat(){
 function doLegendre(){
   const values=readNumbers(['la','lp'],'lout');if(!values)return;
   const [a,p]=values,mode=val('lmode');
-  if(p>1000000000)return out('lout','<div class="error">Keep the denominator at or below 1,000,000,000.</div>');
+  if(p>10000000)return out('lout','<div class="error">Keep the denominator at or below 1,000,000,000.</div>');
   if(mode==='j'&&(p<=1||p%2===0))return out('lout','<div class="error">The Jacobi denominator must be an odd integer greater than 1.</div>');
   if(mode==='l'&&(p===2||!isPrime(p)))return out('lout','<div class="error">The Legendre denominator must be an odd prime.</div>');
   if(mode==='l'){
