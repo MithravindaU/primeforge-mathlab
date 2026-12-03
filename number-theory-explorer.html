@@ -207,19 +207,28 @@ function linearCongruence(a,b,m){
 }
 
 function crt(congs){
-  const steps=[];let N=1;
-  for(const{m}of congs)N*=m;
-  steps.push({msg:`Product N = ${congs.map(c=>c.m).join(' × ')} = ${N}`});
-  let x=0;
-  for(const{a,m}of congs){
-    const Ni=N/m;const{x:yi}=extGcd(Ni,m);
-    const yi_mod=((yi%m)+m)%m;
-    const term=a*Ni*yi_mod;x+=term;
-    steps.push({msg:`For x ≡ ${a} (mod ${m}):  N_i=${Ni},  inverse y_i=${yi_mod},  contribution=${term}`});
+  const steps=[];
+  for(let i=0;i<congs.length;i++){
+    if(!Number.isSafeInteger(congs[i].m)||congs[i].m<2)throw new Error("Every CRT modulus must be an integer of at least 2.");
+    for(let j=0;j<i;j++)if(gcdEuclid(congs[i].m,congs[j].m).gcd!==1)throw new Error("CRT requires pairwise coprime moduli. These moduli share a factor.");
+  }
+  const N=congs.reduce((product,item)=>product*BigInt(item.m),1n);
+  steps.push({msg:"Pairwise coprime moduli verified. Product N = "+N.toString()});
+  let x=0n;
+  for(const item of congs){
+    const m=BigInt(item.m),Ni=N/m;
+    let oldR=Ni,r=m,oldS=1n,ss=0n;
+    while(r!==0n){const q=oldR/r;[oldR,r]=[r,oldR-q*r];[oldS,ss]=[ss,oldS-q*ss];}
+    if(oldR!==1n)throw new Error("A modular inverse does not exist for this set of moduli.");
+    const inverse=((oldS%m)+m)%m;
+    const residue=((BigInt(item.a)%m)+m)%m;
+    const term=residue*Ni*inverse;
+    x+=term;
+    steps.push({msg:"For x ≡ "+residue.toString()+" (mod "+m+"): inverse="+inverse.toString()+", contribution="+term.toString()});
   }
   x=((x%N)+N)%N;
-  steps.push({msg:`Sum all contributions mod ${N}: x ≡ ${x} (mod ${N})`});
-  return{x,N,steps};
+  steps.push({msg:"Combined result: x ≡ "+x.toString()+" (mod "+N.toString()+")"});
+  return{x:x.toString(),N:N.toString(),steps};
 }
 
 function legendreSymbol(a,p){
@@ -309,152 +318,70 @@ function resultBox(answer,steps,badge=''){
 
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 
-function num(id){return parseInt(document.getElementById(id)?.value||'0');}
-function val(id){return document.getElementById(id)?.value||'';}
-function out(id,html){const el=document.getElementById(id);if(el)el.innerHTML=html;}
-
-// ═══════════════════════ PANEL TEMPLATES ═══════════════════════
-
-const TABS=[
-  {id:'gcd',label:'GCD / Ext. GCD'},
-  {id:'prime',label:'Primality & Factors'},
-  {id:'modpow',label:'Mod Exponentiation'},
-  {id:'congruence',label:'Linear Congruence'},
-  {id:'crt',label:'CRT'},
-  {id:'totient',label:"Euler's Totient"},
-  {id:'fermat',label:'Fermat / Wilson'},
-  {id:'legendre',label:'Legendre / Jacobi'},
-  {id:'diophantine',label:'Diophantine Eq.'},
-];
-
-const PANELS={
-
-gcd:`<h2>GCD Algorithms</h2>
-<p class="desc">Compute gcd(a, b) via the Euclidean Algorithm, or find coefficients x, y such that ax + by = gcd(a, b) via the Extended Euclidean Algorithm.</p>
-<div class="inputs">
-  <div class="field"><label>a</label><input id="ga" value="252"/></div>
-  <div class="field"><label>b</label><input id="gb" value="105"/></div>
-  <div class="field"><label>Algorithm</label>
-    <select id="gmode"><option value="e">Euclidean</option><option value="x">Extended</option></select>
-  </div>
-  <button class="btn" onclick="doGcd()">COMPUTE</button>
-</div><div id="gout"></div>`,
-
-prime:`<h2>Primality & Factorization</h2>
-<p class="desc">Check primality by trial division, or find the prime factorization of n via successive division.</p>
-<div class="inputs">
-  <div class="field"><label>n</label><input id="pn" value="97"/></div>
-  <div class="field"><label>Mode</label>
-    <select id="pmode"><option value="p">Primality Test</option><option value="f">Factorization</option></select>
-  </div>
-  <button class="btn" onclick="doPrime()">COMPUTE</button>
-</div><div id="pout"></div>`,
-
-modpow:`<h2>Fast Modular Exponentiation</h2>
-<p class="desc">Compute base^exp mod n using repeated squaring (binary exponentiation). Runs in O(log exp) multiplications — essential for RSA and Diffie-Hellman.</p>
-<div class="inputs">
-  <div class="field"><label>base</label><input id="mb" value="3"/></div>
-  <div class="field"><label>exponent</label><input id="me" value="200"/></div>
-  <div class="field"><label>modulus</label><input id="mm" value="17"/></div>
-  <button class="btn" onclick="doModpow()">COMPUTE</button>
-</div><div id="mout"></div>`,
-
-congruence:`<h2>Linear Congruence</h2>
-<p class="desc">Solve ax ≡ b (mod m). A solution exists iff gcd(a,m) | b. The Extended Euclidean Algorithm finds all incongruent solutions.</p>
-<div class="inputs">
-  <div class="field"><label>a</label><input id="ca" value="5"/></div>
-  <div class="field"><label>b</label><input id="cb" value="3"/></div>
-  <div class="field"><label>m</label><input id="cm" value="7"/></div>
-  <button class="btn" onclick="doCong()">SOLVE</button>
-</div><div id="cout"></div>`,
-
-crt:`<h2>Chinese Remainder Theorem</h2>
-<p class="desc">Solve a system x ≡ aᵢ (mod mᵢ) where the moduli are pairwise coprime. Guaranteed unique solution mod N = ∏mᵢ.</p>
-<div class="crt-tags" id="ctags"></div>
-<div class="inputs">
-  <div class="field"><label>a</label><input id="cta" value="2" class="wide"/></div>
-  <div class="field"><label>m</label><input id="ctm" value="5" class="wide"/></div>
-  <button class="btn btn-accent btn-sm" onclick="addCrt()">+ ADD</button>
-  <button class="btn" onclick="doCrt()" style="margin-left:auto">SOLVE SYSTEM</button>
-</div><div id="crout"></div>`,
-
-totient:`<h2>Euler's Totient Function</h2>
-<p class="desc">φ(n) counts integers 1 ≤ k ≤ n with gcd(k,n)=1. Formula: φ(n) = n · ∏(1−1/p) over distinct prime divisors p of n.</p>
-<div class="inputs">
-  <div class="field"><label>n</label><input id="tn" value="36"/></div>
-  <button class="btn" onclick="doTotient()">COMPUTE</button>
-</div><div id="tout"></div>`,
-
-fermat:`<h2>Fermat's Little Theorem & Wilson's Theorem</h2>
-<p class="desc">Fermat: a^(p−1) ≡ 1 (mod p) for prime p with p∤a. Wilson: p is prime ⟺ (p−1)! ≡ −1 (mod p).</p>
-<div class="inputs">
-  <div class="field"><label>a</label><input id="fa" value="3"/></div>
-  <div class="field"><label>p</label><input id="fp" value="7"/></div>
-  <div class="field"><label>Theorem</label>
-    <select id="fmode"><option value="f">Fermat's Little</option><option value="w">Wilson's</option></select>
-  </div>
-  <button class="btn" onclick="doFermat()">VERIFY</button>
-</div><div id="fout"></div>`,
-
-legendre:`<h2>Legendre & Jacobi Symbols</h2>
-<p class="desc">Legendre (a/p): determines if a is a quadratic residue mod odd prime p. Jacobi (a/n): generalization to odd composite n, used in quadratic reciprocity.</p>
-<div class="inputs">
-  <div class="field"><label>a</label><input id="la" value="5"/></div>
-  <div class="field"><label>p or n</label><input id="lp" value="11"/></div>
-  <div class="field"><label>Symbol</label>
-    <select id="lmode"><option value="l">Legendre</option><option value="j">Jacobi</option></select>
-  </div>
-  <button class="btn" onclick="doLegendre()">COMPUTE</button>
-</div><div id="lout"></div>`,
-
-diophantine:`<h2>Linear Diophantine Equations</h2>
-<p class="desc">Solve ax + by = c in integers. Integer solutions exist iff gcd(a,b) | c. The Extended Euclidean Algorithm gives a particular solution; the general form follows by parametric family.</p>
-<div class="inputs">
-  <div class="field"><label>a</label><input id="da" value="12"/></div>
-  <div class="field"><label>b</label><input id="db" value="8"/></div>
-  <div class="field"><label>c</label><input id="dc" value="4"/></div>
-  <button class="btn" onclick="doDio()">SOLVE</button>
-</div><div id="dout"></div>`,
+function readNumbers(ids,outputId){
+  const values=[];
+  for(const id of ids){
+    const raw=document.getElementById(id)?.value?.trim() ?? "";
+    if(!/^-?\\d+$/.test(raw)){
+      out(outputId,'<div class="error">Enter a whole number in every field.</div>');
+      return null;
+    }
+    const value=Number(raw);
+    if(!Number.isSafeInteger(value)||Math.abs(value)>1000000000){
+      out(outputId,'<div class="error">Use whole numbers between −1,000,000,000 and 1,000,000,000.</div>');
+      return null;
+    }
+    values.push(value);
+  }
+  return values;
 };
 
 // ═══════════════════════ ACTIONS ═══════════════════════
 
 function doGcd(){
-  const a=num('ga'),b=num('gb'),mode=val('gmode');
+  const values=readNumbers(['ga','gb'],'gout');if(!values)return;
+  const [a,b]=values,mode=val('gmode');
   if(mode==='e'){
     const{gcd,steps}=gcdEuclid(a,b);
-    out('gout',resultBox(`gcd(${a}, ${b}) = ${gcd}`,steps.map(s=>({msg:`${s.a} = ${s.q} × ${s.b} + ${s.r}`}))));
-  } else {
+    out('gout',resultBox("gcd("+a+", "+b+") = "+gcd,steps.map(s=>({msg:s.a+" = "+s.q+" × "+s.b+" + "+s.r}))));
+  }else{
     const{gcd,x,y,steps}=extGcd(a,b);
-    const allSteps=steps.map(s=>({msg:`q=${s.q}:  r=${s.r},  s=${s.s},  t=${s.t}`}));
-    allSteps.push({msg:`Result: gcd(${a},${b}) = ${gcd} = (${x})·${a} + (${y})·${b}`});
-    out('gout',resultBox(`gcd(${a}, ${b}) = ${gcd}   →   ${x}·${a} + ${y}·${b} = ${gcd}`,allSteps));
+    const allSteps=steps.map(s=>({msg:"q="+s.q+": r="+s.r+", s="+s.s+", t="+s.t}));
+    allSteps.push({msg:"Result: "+gcd+" = ("+x+")·"+a+" + ("+y+")·"+b});
+    out('gout',resultBox("gcd = "+gcd+"; "+x+"·"+a+" + "+y+"·"+b+" = "+gcd,allSteps));
   }
 }
 
 function doPrime(){
-  const n=num('pn'),mode=val('pmode');
+  const values=readNumbers(['pn'],'pout');if(!values)return;
+  const [n]=values,mode=val('pmode');
+  if(n<1||n>1000000000)return out('pout','<div class="error">Enter an integer from 1 to 1,000,000,000.</div>');
   if(mode==='p'){
     const{prime,steps}=primalityTest(n);
-    out('pout',resultBox(`${n} is ${prime?'PRIME':'COMPOSITE'}`,steps,prime?{cls:'badge-prime',txt:'PRIME'}:{cls:'badge-composite',txt:'COMPOSITE'}));
-  } else {
+    out('pout',resultBox(n+" is "+(prime?'PRIME':'COMPOSITE'),steps,prime?{cls:'badge-prime',txt:'PRIME'}:{cls:'badge-composite',txt:'COMPOSITE'}));
+  }else{
     const{display,steps}=factorize(n);
-    out('pout',resultBox(`${n} = ${display}`,steps));
+    out('pout',resultBox(n+" = "+display,steps));
   }
 }
 
 function doModpow(){
-  const b=num('mb'),e=num('me'),m=num('mm');
-  if(m<=0)return out('mout','<div class="error">Modulus must be > 0</div>');
+  const values=readNumbers(['mb','me','mm'],'mout');if(!values)return;
+  const [b,e,m]=values;
+  if(e<0)return out('mout','<div class="error">Exponent must be zero or positive.</div>');
+  if(m<=0)return out('mout','<div class="error">Modulus must be greater than 0.</div>');
+  if(m>94906265)return out('mout','<div class="error">For exact arithmetic, keep the modulus at or below 94,906,265.</div>');
   const{result,steps}=modPow(b,e,m);
-  out('mout',resultBox(`${b}^${e} ≡ ${result} (mod ${m})`,steps,{cls:'badge-neutral',txt:'RESULT: '+result}));
+  out('mout',resultBox(b+"^"+e+" ≡ "+result+" (mod "+m+")",steps,{cls:'badge-neutral',txt:'RESULT: '+result}));
 }
 
 function doCong(){
-  const a=num('ca'),b=num('cb'),m=num('cm');
+  const values=readNumbers(['ca','cb','cm'],'cout');if(!values)return;
+  const [a,b,m]=values;
+  if(m<=0||m>1000)return out('cout','<div class="error">Use a modulus between 1 and 1,000 so all solutions can be displayed clearly.</div>');
   const res=linearCongruence(a,b,m);
-  if(!res.sols){out('cout',resultBox(`No solution: ${a}x ≡ ${b} (mod ${m})`,res.steps,{cls:'badge-no',txt:'NO SOLUTION'}));return;}
-  out('cout',resultBox(`x ≡ {${res.sols.join(', ')}} (mod ${res.mod})  [from ${res.gcd} solution(s)]`,res.steps,{cls:'badge-yes',txt:res.sols.length+' SOLUTION(S)'}));
+  if(!res.sols){out('cout',resultBox("No solution: "+a+"x ≡ "+b+" (mod "+m+")",res.steps,{cls:'badge-no',txt:'NO SOLUTION'}));return;}
+  out('cout',resultBox("x ≡ {"+res.sols.join(', ')+"} (mod "+res.mod+") [from "+res.gcd+" solution(s)]",res.steps,{cls:'badge-yes',txt:res.sols.length+' SOLUTION(S)'}));
 }
 
 let crtList=[{a:2,m:3},{a:3,m:5},{a:1,m:7}];
@@ -464,9 +391,11 @@ function renderCrtTags(){
   ).join('');
 }
 function addCrt(){
-  const a=parseInt(val('cta')),m=parseInt(val('ctm'));
-  if(isNaN(a)||isNaN(m)||m<1)return;
-  crtList.push({a,m});renderCrtTags();
+  const values=readNumbers(['cta','ctm'],'crout');if(!values)return;
+  const [a,m]=values;
+  if(m<2)return out('crout','<div class="error">Each CRT modulus must be at least 2.</div>');
+  if(crtList.length>=8)return out('crout','<div class="error">Keep the demonstration to 8 congruences or fewer.</div>');
+  crtList.push({a,m});renderCrtTags();out('crout','');
 }
 function removeCrt(i){crtList.splice(i,1);renderCrtTags();}
 function doCrt(){
@@ -476,42 +405,52 @@ function doCrt(){
 }
 
 function doTotient(){
-  const n=num('tn');
-  if(n<1)return;
+  const values=readNumbers(['tn'],'tout');if(!values)return;
+  const [n]=values;
+  if(n<1)return out('tout','<div class="error">Enter a positive integer.</div>');
   const{phi,steps}=eulerTotient(n);
-  const extra=[...steps,{msg:`φ(${n}) = ${phi}: there are ${phi} integers in [1,${n}] coprime to ${n}`}];
-  out('tout',resultBox(`φ(${n}) = ${phi}`,extra,{cls:'badge-neutral',txt:'φ = '+phi}));
+  const extra=[...steps,{msg:"φ("+n+") = "+phi+": there are "+phi+" integers in [1, "+n+"] coprime to "+n}];
+  out('tout',resultBox("φ("+n+") = "+phi,extra,{cls:'badge-neutral',txt:'φ = '+phi}));
 }
 
 function doFermat(){
-  const a=num('fa'),p=num('fp'),mode=val('fmode');
+  const values=readNumbers(['fa','fp'],'fout');if(!values)return;
+  const [a,p]=values,mode=val('fmode');
+  if(p<2||p>94906265)return out('fout','<div class="error">Use p between 2 and 94,906,265 for exact modular arithmetic.</div>');
+  if(mode==='w'&&p>200)return out('fout','<div class="error">Wilson step-by-step mode is limited to p ≤ 200.</div>');
   if(mode==='f'){
     const res=fermatLittle(a,p);
-    out('fout',resultBox(res.result!==undefined?`${a}^(${p}−1) ≡ ${res.result} (mod ${p})`:'Cannot verify',res.steps));
-  } else {
+    out('fout',resultBox(res.result!==undefined?a+"^("+p+"−1) ≡ "+res.result+" (mod "+p+")":"Cannot verify",res.steps));
+  }else{
     const res=wilsonThm(p);
-    out('fout',resultBox(`(${p}−1)! ≡ ${res.result} (mod ${p})`,res.steps,
+    out('fout',resultBox("("+p+"−1)! mod "+p+" = "+(res.result??"not calculated"),res.steps,
       res.isPrimep!==undefined?{cls:res.isPrimep?'badge-prime':'badge-composite',txt:res.isPrimep?'PRIME':'NOT PRIME'}:''));
   }
 }
 
 function doLegendre(){
-  const a=num('la'),p=num('lp'),mode=val('lmode');
+  const values=readNumbers(['la','lp'],'lout');if(!values)return;
+  const [a,p]=values,mode=val('lmode');
+  if(p>1000000000)return out('lout','<div class="error">Keep the denominator at or below 1,000,000,000.</div>');
+  if(mode==='j'&&(p<=1||p%2===0))return out('lout','<div class="error">The Jacobi denominator must be an odd integer greater than 1.</div>');
+  if(mode==='l'&&(p===2||!isPrime(p)))return out('lout','<div class="error">The Legendre denominator must be an odd prime.</div>');
   if(mode==='l'){
     const{sym,steps}=legendreSymbol(a,p);
-    out('lout',resultBox(`(${a}/${p}) = ${sym}`,steps,
-      sym===1?{cls:'badge-yes',txt:'QR'}:sym===-1?{cls:'badge-no',txt:'QNR'}:{cls:'badge-neutral',txt:'0'}));
-  } else {
+    out('lout',resultBox("("+a+"/"+p+") = "+sym,steps,sym===1?{cls:'badge-yes',txt:'QR'}:sym===-1?{cls:'badge-no',txt:'QNR'}:{cls:'badge-neutral',txt:'0'}));
+  }else{
     const{sym,steps}=jacobiSymbol(a,p);
-    out('lout',resultBox(`Jacobi (${a}/${p}) = ${sym}`,steps,{cls:'badge-neutral',txt:'SYMBOL: '+sym}));
+    out('lout',resultBox("Jacobi ("+a+"/"+p+") = "+sym,steps,{cls:'badge-neutral',txt:'SYMBOL: '+sym}));
   }
 }
 
 function doDio(){
-  const a=num('da'),b=num('db'),c=num('dc');
+  const values=readNumbers(['da','db','dc'],'dout');if(!values)return;
+  const [a,b,c]=values;
+  if(a===0&&b===0)return out('dout','<div class="error">At least one of a or b must be non-zero.</div>');
   const res=diophantine(a,b,c);
-  if(!res.sols){out('dout',resultBox(`${a}x + ${b}y = ${c} — No integer solution`,res.steps,{cls:'badge-no',txt:'NO SOLUTION'}));return;}
-  out('dout',resultBox(`x = ${res.x0} + (${res.bk})t,  y = ${res.y0} − (${res.ak})t   (t ∈ ℤ)`,res.steps,{cls:'badge-yes',txt:'SOLVABLE'}));
+  if(!res.x0&&res.x0!==0&&!res.sols){out('dout',resultBox(a+"x + "+b+"y = "+c+" — no integer solution",res.steps,{cls:'badge-no',txt:'NO SOLUTION'}));return;}
+  if(res.sols===null){out('dout',resultBox(a+"x + "+b+"y = "+c+" — no integer solution",res.steps,{cls:'badge-no',txt:'NO SOLUTION'}));return;}
+  out('dout',resultBox("x = "+res.x0+" + ("+res.bk+")t; y = "+res.y0+" − ("+res.ak+")t, t ∈ ℤ",res.steps,{cls:'badge-yes',txt:'SOLVABLE'}));
 }
 
 // ═══════════════════════ ROUTER ═══════════════════════
